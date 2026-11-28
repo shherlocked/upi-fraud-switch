@@ -15,11 +15,12 @@ Core flow: REST API receives a transfer -> ledger in PostgreSQL (with idempotenc
 - After every change, run the relevant tests/build and show the result before committing.
 - Never commit secrets, API keys, or .env files. Keep a proper .gitignore.
 - Use Windows PowerShell syntax for all terminal commands.
-- Never run git push, gcloud, or any command that creates paid cloud resources.
+- Never run gcloud or any command that creates paid cloud resources. You may run `git push origin main`, but only after the build/tests pass and the commit is made. Never force-push.
 
 # Commit rules
 - Commit after each completed task, using Conventional Commits (e.g. feat:, fix:, chore:, docs:, test:).
 - Commit only when the build/tests pass.
+- After each commit, push to origin main.
 
 # Docs
 - Keep README.md updated with how to run the project locally.

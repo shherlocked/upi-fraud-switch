@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: switch-api
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:switchdb}
+    username: ${DB_USER:switch}
+    password: ${DB_PASSWORD:switch_dev_pw}
+
+  jpa:
+    hibernate:
+      # Schema is owned by Flyway migrations, so Hibernate only validates it.
+      ddl-auto: validate
+    open-in-view: false
+
+  flyway:
+    enabled: true

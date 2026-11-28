@@ -1,0 +1,25 @@
+# Project
+Cloud-native banking transaction switch with real-time fraud flagging, built as a portfolio project.
+Core flow: REST API receives a transfer -> ledger in PostgreSQL (with idempotency) -> rule-based fraud flags -> events published to Pub/Sub -> analytics in BigQuery -> Streamlit dashboard -> deployed on Google Cloud Run with GitHub Actions CI/CD.
+
+# Tech stack
+- Backend: Java 21, Spring Boot 3.x, Maven (use the ./mvnw wrapper, never a global mvn)
+- Database: PostgreSQL 16 running in Docker via docker-compose; schema managed with Flyway migrations
+- Tests: JUnit 5 (use Testcontainers only if needed)
+- Dashboard: Python 3.12 + Streamlit, in /dashboard
+- Cloud: GCP (Cloud Run, Pub/Sub, BigQuery) added later
+
+# Working rules
+- Do ONE task per prompt. Do not add features that were not requested.
+- Keep the code simple and readable; add short comments explaining non-obvious decisions.
+- After every change, run the relevant tests/build and show the result before committing.
+- Never commit secrets, API keys, or .env files. Keep a proper .gitignore.
+- Use Windows PowerShell syntax for all terminal commands.
+- Never run git push, gcloud, or any command that creates paid cloud resources.
+
+# Commit rules
+- Commit after each completed task, using Conventional Commits (e.g. feat:, fix:, chore:, docs:, test:).
+- Commit only when the build/tests pass.
+
+# Docs
+- Keep README.md updated with how to run the project locally.

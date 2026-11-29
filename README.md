@@ -258,6 +258,50 @@ between the database commit and the publish. A transactional outbox table (an ou
 the same transaction, relayed to Pub/Sub by a background worker) would close that gap and is a
 possible future improvement.
 
+## Dashboard
+
+A Streamlit dashboard in `dashboard/` reads from the running API (transactions, fraud flags,
+accounts) and can send test transfers.
+
+> Do not activate the venv. On Windows PowerShell, call `.\.venv\Scripts\python.exe` directly
+> for every command.
+
+### 1. Create the venv and install requirements
+
+```powershell
+cd dashboard
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+### 2. Start the backend
+
+In a separate terminal, from the repository root, start PostgreSQL and the API as described
+above (`docker compose up -d`, then `cd backend` and `.\mvnw.cmd spring-boot:run`).
+
+### 3. Start the dashboard
+
+```powershell
+cd dashboard
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Open http://localhost:8501. The API base URL is read from the `API_BASE_URL` environment
+variable and defaults to `http://localhost:8080`:
+
+```powershell
+$env:API_BASE_URL = 'http://localhost:8080'
+```
+
+### 4. Run the dashboard tests
+
+Tests use mocked HTTP and need no running backend:
+
+```powershell
+cd dashboard
+.\.venv\Scripts\python.exe -m pytest
+```
+
 ## Data model
 
 The schema is created by Flyway migrations in `backend/src/main/resources/db/migration`. Money is stored as `NUMERIC(19,2)` and mapped to `BigDecimal`.

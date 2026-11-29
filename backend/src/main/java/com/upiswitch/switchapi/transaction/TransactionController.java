@@ -1,5 +1,7 @@
 package com.upiswitch.switchapi.transaction;
 
+import com.upiswitch.switchapi.fraud.FraudFlagQueryService;
+import com.upiswitch.switchapi.fraud.FraudFlagResponse;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,8 +15,11 @@ public class TransactionController {
 
 	private final TransactionService transactionService;
 
-	public TransactionController(TransactionService transactionService) {
+	private final FraudFlagQueryService fraudFlagQueryService;
+
+	public TransactionController(TransactionService transactionService, FraudFlagQueryService fraudFlagQueryService) {
 		this.transactionService = transactionService;
+		this.fraudFlagQueryService = fraudFlagQueryService;
 	}
 
 	@GetMapping
@@ -25,6 +30,11 @@ public class TransactionController {
 	@GetMapping("/{id}")
 	public TransactionResponse getTransaction(@PathVariable UUID id) {
 		return transactionService.getTransaction(id);
+	}
+
+	@GetMapping("/{id}/flags")
+	public List<FraudFlagResponse> getFlagsForTransaction(@PathVariable UUID id) {
+		return fraudFlagQueryService.flagsForTransaction(id);
 	}
 
 }

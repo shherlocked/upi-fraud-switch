@@ -19,3 +19,14 @@ spring:
 
   flyway:
     enabled: true
+
+# Rule-based fraud flagging. Flags are advisory only and never block a transfer.
+fraud:
+  enabled: true
+  high-amount:
+    threshold: 50000.00
+  rapid-repeat:
+    max-transfers: 5
+    window-seconds: 120
+  new-payee-large-amount:
+    threshold: 10000.00

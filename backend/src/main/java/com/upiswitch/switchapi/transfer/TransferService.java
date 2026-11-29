@@ -2,6 +2,7 @@ package com.upiswitch.switchapi.transfer;
 
 import com.upiswitch.switchapi.account.Account;
 import com.upiswitch.switchapi.account.AccountRepository;
+import com.upiswitch.switchapi.fraud.FraudEvaluationService;
 import com.upiswitch.switchapi.ledger.LedgerEntry;
 import com.upiswitch.switchapi.ledger.LedgerEntryRepository;
 import com.upiswitch.switchapi.transaction.Transaction;
@@ -29,11 +30,14 @@ public class TransferService {
 
 	private final LedgerEntryRepository ledgerEntryRepository;
 
+	private final FraudEvaluationService fraudEvaluationService;
+
 	public TransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
-			LedgerEntryRepository ledgerEntryRepository) {
+			LedgerEntryRepository ledgerEntryRepository, FraudEvaluationService fraudEvaluationService) {
 		this.accountRepository = accountRepository;
 		this.transactionRepository = transactionRepository;
 		this.ledgerEntryRepository = ledgerEntryRepository;
+		this.fraudEvaluationService = fraudEvaluationService;
 	}
 
 	@Transactional
@@ -82,6 +86,10 @@ public class TransferService {
 
 		saveLedgerEntry(transaction, from, LedgerEntry.Direction.DEBIT, request.amount(), from.getBalance());
 		saveLedgerEntry(transaction, to, LedgerEntry.Direction.CREDIT, request.amount(), to.getBalance());
+
+		// Same DB transaction as the money movement. FraudEvaluationService never throws, so a
+		// faulty rule can only cost us a flag, never the transfer.
+		fraudEvaluationService.evaluateAndSave(transaction);
 
 		return new TransferOutcome(TransferOutcome.TransferStatus.CREATED,
 				TransactionResponse.of(transaction, from.getAccountNumber(), to.getAccountNumber()));

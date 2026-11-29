@@ -81,13 +81,13 @@ class TransferApiTest {
 		String placeholders = String.join(",", createdAccountNumbers.stream().map(n -> "?").toList());
 		Object[] args = createdAccountNumbers.toArray();
 		String accountIds = "SELECT id FROM accounts WHERE account_number IN (" + placeholders + ")";
+		jdbcTemplate.update("DELETE FROM fraud_flags WHERE transaction_id IN (SELECT id FROM transactions"
+				+ " WHERE from_account_id IN (" + accountIds + ") OR to_account_id IN (" + accountIds + "))",
+				twiceArgs(args));
 		jdbcTemplate.update("DELETE FROM ledger_entries WHERE account_id IN (" + accountIds + ")", args);
 		// The same parameter list is bound twice, once per IN clause.
-		Object[] twice = new Object[args.length * 2];
-		System.arraycopy(args, 0, twice, 0, args.length);
-		System.arraycopy(args, 0, twice, args.length, args.length);
 		jdbcTemplate.update("DELETE FROM transactions WHERE from_account_id IN (" + accountIds + ")"
-				+ " OR to_account_id IN (" + accountIds + ")", twice);
+				+ " OR to_account_id IN (" + accountIds + ")", twiceArgs(args));
 		jdbcTemplate.update("DELETE FROM accounts WHERE account_number IN (" + placeholders + ")",
 				createdAccountNumbers.toArray());
 	}
@@ -365,6 +365,13 @@ class TransferApiTest {
 
 	private LedgerEntry entryFor(List<LedgerEntry> entries, UUID accountId) {
 		return entries.stream().filter(e -> e.getAccountId().equals(accountId)).findFirst().orElseThrow();
+	}
+
+	private Object[] twiceArgs(Object[] args) {
+		Object[] twice = new Object[args.length * 2];
+		System.arraycopy(args, 0, twice, 0, args.length);
+		System.arraycopy(args, 0, twice, args.length, args.length);
+		return twice;
 	}
 
 }

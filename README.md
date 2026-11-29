@@ -172,6 +172,92 @@ Example response element:
    up automatically. Add a plain JUnit unit test for the new rule.
 
 
+## Events
+
+Every committed transfer outcome and every stored fraud flag is published as a flat JSON event for
+downstream analytics (Pub/Sub -> BigQuery) or logging. Events are raised as Spring application
+events inside the transfer transaction and published by a listener bound with
+`@TransactionalEventListener(phase = AFTER_COMMIT)`, so:
+
+- events are published only for work that actually committed (a rolled-back transfer emits nothing);
+- an idempotent replay emits nothing, because no new work happened;
+- a publisher failure is logged and swallowed: it can never fail, block or roll back a transfer.
+
+### Event types
+
+| `eventType` | Emitted when |
+| --- | --- |
+| `TRANSACTION_COMPLETED` | A transfer completed and committed. |
+| `TRANSACTION_FAILED` | A transfer failed with insufficient funds (the `FAILED` transaction record is committed). |
+| `FRAUD_FLAGGED` | Once per stored fraud flag (`ruleCode`, `severity`, `reason` filled in). |
+
+### JSON fields
+
+The event is flat (no nested objects) so it can be loaded straight into a BigQuery table. `amount`
+is a plain decimal number, never scientific notation.
+
+```json
+{
+  "eventId": "03d7eb6a-614c-4d5f-8c5f-4c50dedbdd5a",
+  "eventType": "TRANSACTION_COMPLETED",
+  "occurredAt": "2026-11-29T08:31:56.3058636Z",
+  "transactionId": "0781abaa-3bd9-41df-8c0f-90ecaea31128",
+  "fromAccountNumber": "ACC1004",
+  "toAccountNumber": "ACC1001",
+  "amount": 60000.00,
+  "status": "COMPLETED",
+  "failureReason": null,
+  "ruleCode": null,
+  "severity": null,
+  "reason": null
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `eventId` | string (UUID) | Unique id of this event. |
+| `eventType` | string | `TRANSACTION_COMPLETED`, `TRANSACTION_FAILED` or `FRAUD_FLAGGED`. |
+| `occurredAt` | string | ISO-8601 UTC timestamp. |
+| `transactionId` | string (UUID) | The transaction the event belongs to. |
+| `fromAccountNumber` / `toAccountNumber` | string | Sender and receiver account numbers. |
+| `amount` | number | Plain decimal, e.g. `60000.00`. |
+| `status` | string | `COMPLETED` or `FAILED`. |
+| `failureReason` | string / null | e.g. `INSUFFICIENT_FUNDS` on a failed transfer. |
+| `ruleCode` | string / null | Fraud flags only, e.g. `HIGH_AMOUNT`. |
+| `severity` | string / null | Fraud flags only, e.g. `HIGH`. |
+| `reason` | string / null | Fraud flags only, human-readable reason. |
+
+### Publisher profiles
+
+| Profile | Publisher | Behaviour |
+| --- | --- | --- |
+| default (no `gcp`) | `LoggingEventPublisher` | Writes each event as one line of JSON at `INFO` (logger `LoggingEventPublisher`, message prefix `event `). No GCP credentials needed. |
+| `gcp` | `PubSubEventPublisher` | Publishes the JSON to a Pub/Sub topic asynchronously, with the event type as a `eventType` message attribute. Failures are logged, never thrown. Uses the plain `google-cloud-pubsub` client (versioned by the Google libraries BOM), not `spring-cloud-gcp`. |
+
+### Configuration
+
+| Property | Environment variable | Default |
+| --- | --- | --- |
+| `pubsub.project-id` | `PUBSUB_PROJECT_ID` (falls back to `GOOGLE_CLOUD_PROJECT`) | empty; required by the `gcp` profile |
+| `pubsub.topic` | `PUBSUB_TOPIC` | `transaction-events` |
+
+Start with Pub/Sub publishing instead of logging:
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = 'gcp'
+$env:PUBSUB_PROJECT_ID = 'my-gcp-project'
+.\mvnw.cmd spring-boot:run
+```
+
+To see the logging publisher, start the API as usual, make a transfer of `60000.00` or more, and
+look for `LoggingEventPublisher : event {...}` lines containing `TRANSACTION_COMPLETED` and
+`FRAUD_FLAGGED`.
+
+**Trade-off:** publishing after commit means an event can be lost if the application crashes
+between the database commit and the publish. A transactional outbox table (an outbox row written in
+the same transaction, relayed to Pub/Sub by a background worker) would close that gap and is a
+possible future improvement.
+
 ## Data model
 
 The schema is created by Flyway migrations in `backend/src/main/resources/db/migration`. Money is stored as `NUMERIC(19,2)` and mapped to `BigDecimal`.

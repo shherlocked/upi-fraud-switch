@@ -30,3 +30,9 @@ fraud:
     window-seconds: 120
   new-payee-large-amount:
     threshold: 10000.00
+
+# Events are published after commit. Default profile logs them; the "gcp" profile publishes to
+# Pub/Sub instead (google-cloud-pubsub client, no spring-cloud-gcp).
+pubsub:
+  project-id: ${PUBSUB_PROJECT_ID:${GOOGLE_CLOUD_PROJECT:}}
+  topic: ${PUBSUB_TOPIC:transaction-events}

@@ -2,6 +2,8 @@ package com.upiswitch.switchapi.transfer;
 
 import com.upiswitch.switchapi.account.Account;
 import com.upiswitch.switchapi.account.AccountRepository;
+import com.upiswitch.switchapi.event.TransactionCompletedEvent;
+import com.upiswitch.switchapi.event.TransactionFailedEvent;
 import com.upiswitch.switchapi.fraud.FraudEvaluationService;
 import com.upiswitch.switchapi.ledger.LedgerEntry;
 import com.upiswitch.switchapi.ledger.LedgerEntryRepository;
@@ -15,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,12 +35,16 @@ public class TransferService {
 
 	private final FraudEvaluationService fraudEvaluationService;
 
+	private final ApplicationEventPublisher applicationEventPublisher;
+
 	public TransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
-			LedgerEntryRepository ledgerEntryRepository, FraudEvaluationService fraudEvaluationService) {
+			LedgerEntryRepository ledgerEntryRepository, FraudEvaluationService fraudEvaluationService,
+			ApplicationEventPublisher applicationEventPublisher) {
 		this.accountRepository = accountRepository;
 		this.transactionRepository = transactionRepository;
 		this.ledgerEntryRepository = ledgerEntryRepository;
 		this.fraudEvaluationService = fraudEvaluationService;
+		this.applicationEventPublisher = applicationEventPublisher;
 	}
 
 	@Transactional
@@ -72,6 +79,10 @@ public class TransferService {
 			Transaction failed = newTransaction(idempotencyKey, from, to, request.amount(), Transaction.Status.FAILED,
 					"INSUFFICIENT_FUNDS");
 			transactionRepository.saveAndFlush(failed);
+			// The FAILED record is part of this (committed) transaction, so the event is emitted
+			// too; the AFTER_COMMIT listener only publishes it once the commit succeeds.
+			applicationEventPublisher.publishEvent(new TransactionFailedEvent(failed.getId().toString(),
+					from.getAccountNumber(), to.getAccountNumber(), failed.getAmount(), failed.getFailureReason()));
 			return new TransferOutcome(TransferOutcome.TransferStatus.INSUFFICIENT_FUNDS,
 					TransactionResponse.of(failed, from.getAccountNumber(), to.getAccountNumber()));
 		}
@@ -89,7 +100,10 @@ public class TransferService {
 
 		// Same DB transaction as the money movement. FraudEvaluationService never throws, so a
 		// faulty rule can only cost us a flag, never the transfer.
-		fraudEvaluationService.evaluateAndSave(transaction);
+		fraudEvaluationService.evaluateAndSave(transaction, from.getAccountNumber(), to.getAccountNumber());
+
+		applicationEventPublisher.publishEvent(new TransactionCompletedEvent(transaction.getId().toString(),
+				from.getAccountNumber(), to.getAccountNumber(), transaction.getAmount()));
 
 		return new TransferOutcome(TransferOutcome.TransferStatus.CREATED,
 				TransactionResponse.of(transaction, from.getAccountNumber(), to.getAccountNumber()));

@@ -1,10 +1,12 @@
 package com.upiswitch.switchapi.fraud;
 
+import com.upiswitch.switchapi.event.FraudFlaggedEvent;
 import com.upiswitch.switchapi.transaction.Transaction;
 import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -22,21 +24,32 @@ public class FraudEvaluationService {
 
 	private final FraudProperties properties;
 
+	private final ApplicationEventPublisher applicationEventPublisher;
+
 	public FraudEvaluationService(List<FraudRule> rules, FraudFlagRepository fraudFlagRepository,
-			FraudProperties properties) {
+			FraudProperties properties, ApplicationEventPublisher applicationEventPublisher) {
 		this.rules = rules;
 		this.fraudFlagRepository = fraudFlagRepository;
 		this.properties = properties;
+		this.applicationEventPublisher = applicationEventPublisher;
 	}
 
-	/** Evaluates the rules and saves the resulting flags. Returns the flags that were stored. */
-	public List<FraudFlag> evaluateAndSave(Transaction txn) {
+	/**
+	 * Evaluates the rules, saves the resulting flags and raises one event per flag. Returns the
+	 * flags that were stored.
+	 */
+	public List<FraudFlag> evaluateAndSave(Transaction txn, String fromAccountNumber, String toAccountNumber) {
 		List<FraudFlag> flags = evaluate(txn).stream()
 				.map(result -> FraudFlag.of(txn.getId(), result))
 				.toList();
 		if (!flags.isEmpty()) {
 			fraudFlagRepository.saveAll(flags);
 			log.info("Recorded {} fraud flag(s) for transaction {}", flags.size(), txn.getId());
+			for (FraudFlag flag : flags) {
+				applicationEventPublisher.publishEvent(new FraudFlaggedEvent(txn.getId().toString(),
+						fromAccountNumber, toAccountNumber, txn.getAmount(), flag.getRuleCode(),
+						flag.getSeverity().name(), flag.getReason()));
+			}
 		}
 		return flags;
 	}

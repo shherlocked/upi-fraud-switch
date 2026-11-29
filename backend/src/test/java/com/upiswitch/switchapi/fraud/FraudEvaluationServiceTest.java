@@ -18,11 +18,15 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 
 class FraudEvaluationServiceTest {
 
 	@SuppressWarnings("unchecked")
 	private final FraudFlagRepository flagRepository = mock(FraudFlagRepository.class);
+
+	private static final ApplicationEventPublisher NO_EVENTS = event -> {
+	};
 
 	private final Transaction txn = transaction("75000.00");
 
@@ -51,7 +55,7 @@ class FraudEvaluationServiceTest {
 	void savesFlagsForTheTransaction() {
 		FraudEvaluationService service = service(new HighAmountRule(new FraudProperties()));
 
-		List<FraudFlag> saved = service.evaluateAndSave(txn);
+		List<FraudFlag> saved = service.evaluateAndSave(txn, "ACC_FROM", "ACC_TO");
 
 		ArgumentCaptor<List<FraudFlag>> captor = ArgumentCaptor.forClass(List.class);
 		verify(flagRepository).saveAll(captor.capture());
@@ -68,7 +72,7 @@ class FraudEvaluationServiceTest {
 	void doesNotSaveAnythingWhenNoRuleFires() {
 		FraudEvaluationService service = service();
 
-		assertThat(service.evaluateAndSave(txn)).isEmpty();
+		assertThat(service.evaluateAndSave(txn, "ACC_FROM", "ACC_TO")).isEmpty();
 		verify(flagRepository, never()).saveAll(anyList());
 	}
 
@@ -77,14 +81,14 @@ class FraudEvaluationServiceTest {
 		FraudProperties properties = new FraudProperties();
 		properties.setEnabled(false);
 		FraudEvaluationService service = new FraudEvaluationService(List.of(new ThrowingRule()), flagRepository,
-				properties);
+				properties, NO_EVENTS);
 
-		assertThat(service.evaluateAndSave(txn)).isEmpty();
+		assertThat(service.evaluateAndSave(txn, "ACC_FROM", "ACC_TO")).isEmpty();
 		verify(flagRepository, never()).saveAll(anyList());
 	}
 
 	private FraudEvaluationService service(FraudRule... rules) {
-		return new FraudEvaluationService(List.of(rules), flagRepository, new FraudProperties());
+		return new FraudEvaluationService(List.of(rules), flagRepository, new FraudProperties(), NO_EVENTS);
 	}
 
 	private Transaction transaction(String amount) {

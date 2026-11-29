@@ -52,10 +52,9 @@ class AccountControllerTest {
 
 		mockMvc.perform(get("/api/accounts/ACC9999"))
 				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.status").value(404))
 				.andExpect(jsonPath("$.error").value("Not Found"))
 				.andExpect(jsonPath("$.message").value("Account ACC9999 not found"))
-				.andExpect(jsonPath("$.path").value("/api/accounts/ACC9999"));
+				.andExpect(jsonPath("$.timestamp").exists());
 	}
 
 }

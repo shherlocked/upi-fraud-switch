@@ -40,7 +40,7 @@ public class Transaction {
 	@Column(name = "failure_reason")
 	private String failureReason;
 
-	@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+	@Column(name = "created_at", nullable = false, updatable = false)
 	private OffsetDateTime createdAt;
 
 	public Transaction() {
@@ -104,6 +104,10 @@ public class Transaction {
 
 	public OffsetDateTime getCreatedAt() {
 		return createdAt;
+	}
+
+	public void setCreatedAt(OffsetDateTime createdAt) {
+		this.createdAt = createdAt;
 	}
 
 }

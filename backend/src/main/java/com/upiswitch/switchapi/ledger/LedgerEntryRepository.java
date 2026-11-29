@@ -8,4 +8,6 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> 
 
 	List<LedgerEntry> findByAccountId(UUID accountId);
 
+	List<LedgerEntry> findByTransactionId(UUID transactionId);
+
 }

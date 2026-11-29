@@ -1,5 +1,7 @@
 # UPI Fraud Switch
 
+[![CI](https://github.com/shherlocked/upi-fraud-switch/actions/workflows/ci.yml/badge.svg)](https://github.com/shherlocked/upi-fraud-switch/actions/workflows/ci.yml)
+
 Cloud-native banking transaction switch with real-time fraud flagging.
 
 ## Run locally
@@ -301,6 +303,31 @@ Tests use mocked HTTP and need no running backend:
 cd dashboard
 .\.venv\Scripts\python.exe -m pytest
 ```
+
+## Docker
+
+The backend image is a multi-stage build (`backend/Dockerfile`): a Temurin 21 JDK stage packages the
+jar with the Maven wrapper, and a Temurin 21 JRE stage runs it as a non-root user on port 8080.
+
+```powershell
+docker build -t switch-api:local backend
+```
+
+Run it against the docker-compose database. The app reads `DB_HOST`, `DB_PORT`, `DB_NAME`,
+`DB_USER` and `DB_PASSWORD` from the environment, and listens on `PORT` (default `8080`):
+
+```powershell
+docker run -d --name switch-api -p 8080:8080 `
+  -e DB_HOST=host.docker.internal -e DB_PORT=5432 `
+  -e DB_NAME=switchdb -e DB_USER=switch -e DB_PASSWORD=switch_dev_pw `
+  switch-api:local
+Invoke-WebRequest -Uri http://localhost:8080/actuator/health -UseBasicParsing
+docker logs -f switch-api
+docker rm -f switch-api
+```
+
+On a Linux host, use `--add-host=host.docker.internal:host-gateway` in place of the Docker Desktop
+hostname. The image contains no secrets; pass all configuration at run time.
 
 ## Data model
 

@@ -1,3 +1,7 @@
+server:
+  # Cloud Run injects PORT; fall back to 8080 for local runs.
+  port: ${PORT:8080}
+
 spring:
   application:
     name: switch-api

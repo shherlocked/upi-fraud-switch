@@ -247,7 +247,7 @@ Start with Pub/Sub publishing instead of logging:
 
 ```powershell
 $env:SPRING_PROFILES_ACTIVE = 'gcp'
-$env:PUBSUB_PROJECT_ID = 'my-gcp-project'
+$env:PUBSUB_PROJECT_ID = 'upi-fraud-switch'
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -259,6 +259,101 @@ look for `LoggingEventPublisher : event {...}` lines containing `TRANSACTION_COM
 between the database commit and the publish. A transactional outbox table (an outbox row written in
 the same transaction, relayed to Pub/Sub by a background worker) would close that gap and is a
 possible future improvement.
+
+## GCP setup (Pub/Sub → BigQuery)
+
+The `gcp` profile publishes events to a Pub/Sub topic, and a BigQuery subscription writes each
+message straight into a BigQuery table so events can be queried for analytics. Everything below is
+created by `infra/setup-gcp.ps1`, scoped to project `upi-fraud-switch`, region `asia-south1`.
+
+### Prerequisites
+
+- `gcloud` installed, logged in, and `bq` on `PATH` (both ship with the Google Cloud SDK).
+- Application Default Credentials for `gcloud` auth (already used to run the script).
+- The signed-in account must be able to enable APIs and grant IAM roles on the project (Owner or
+  equivalent).
+- Billing enabled on the project.
+
+### 1. Create the resources
+
+From the repository root:
+
+```powershell
+.\infra\setup-gcp.ps1
+```
+
+The script is idempotent (each resource is checked before it is created, so re-running is safe) and
+fails fast. It creates:
+
+| Resource | Detail |
+| --- | --- |
+| APIs | enables `pubsub.googleapis.com` and `bigquery.googleapis.com` |
+| Dataset | `fraud_switch` in `asia-south1` |
+| Table | `fraud_switch.transaction_events`, columns matching the `TransactionEvent` JSON, partitioned by day on `occurredAt` |
+| Topic | `transaction-events` |
+| IAM | the Pub/Sub service agent (`service-<PROJECT_NUMBER>@gcp-sa-pubsub.iam.gserviceaccount.com`) gets `bigquery.dataEditor` and `bigquery.metadataViewer` |
+| Subscription | `transaction-events-to-bq`, a BigQuery subscription with `--use-table-schema --drop-unknown-fields` |
+
+Note: `occurredAt` is a `REQUIRED` column — BigQuery subscriptions reject a nullable `TIMESTAMP`
+partition field — and the subscription is created with the `{project}:{dataset}.{table}` table
+reference, which is the format `gcloud` expects.
+
+### 2. Run the app against GCP
+
+With the `gcp` profile the app publishes to Pub/Sub instead of logging. Start PostgreSQL as usual,
+then:
+
+```powershell
+cd backend
+$env:SPRING_PROFILES_ACTIVE = 'gcp'
+$env:PUBSUB_PROJECT_ID = 'upi-fraud-switch'
+$env:PUBSUB_TOPIC = 'transaction-events'
+.\mvnw.cmd spring-boot:run
+```
+
+Database settings stay on their normal defaults (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`,
+`DB_PASSWORD`), so it uses the local docker Postgres. Look for
+`PubSubEventPublisher : Publishing events to projects/upi-fraud-switch/topics/transaction-events`
+in the logs.
+
+Send a transfer (a `60000.00` payment raises the fraud rules):
+
+```powershell
+$key = [guid]::NewGuid().ToString()
+$body = @{ fromAccountNumber = 'ACC1001'; toAccountNumber = 'ACC1003'; amount = 60000.00 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/transfers `
+  -Headers @{ 'Idempotency-Key' = $key } -ContentType 'application/json' -Body $body
+```
+
+Stop the app with `Ctrl+C` so the publisher flushes its in-flight messages.
+
+### 3. Query BigQuery
+
+Wait ~30-60 seconds for delivery, then:
+
+```powershell
+bq query --use_legacy_sql=false --project_id=upi-fraud-switch `
+  "SELECT eventType, transactionId, amount, ruleCode, severity FROM fraud_switch.transaction_events ORDER BY occurredAt DESC LIMIT 10"
+```
+
+A successful run shows a `TRANSACTION_COMPLETED` row plus a `FRAUD_FLAGGED` row per raised flag (for
+the example above: `HIGH_AMOUNT` / `HIGH` and `NEW_PAYEE_LARGE_AMOUNT` / `MEDIUM`), all with the
+same `transactionId`.
+
+If nothing arrives, inspect the subscription in the console or with
+`gcloud pubsub subscriptions describe transaction-events-to-bq --project upi-fraud-switch`; a
+`_SUBSCRIPTION_ERROR` / BigQuery error in its dead-letter metrics explains a rejected write (for
+example a schema mismatch).
+
+### 4. Tear down after the demo
+
+> **Warning:** `infra/teardown-gcp.ps1` deletes the subscription, topic, table and dataset. It
+> prompts you to type the project ID before deleting anything. Run it when you are done with the
+> demo to avoid leaving resources (and BigQuery storage cost) behind:
+>
+> ```powershell
+> .\infra\teardown-gcp.ps1
+> ```
 
 ## Dashboard
 

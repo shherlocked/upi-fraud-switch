@@ -1,0 +1,14 @@
+[
+  { "name": "eventId", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "eventType", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "occurredAt", "type": "TIMESTAMP", "mode": "REQUIRED" },
+  { "name": "transactionId", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "fromAccountNumber", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "toAccountNumber", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "amount", "type": "NUMERIC", "mode": "NULLABLE" },
+  { "name": "status", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "failureReason", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "ruleCode", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "severity", "type": "STRING", "mode": "NULLABLE" },
+  { "name": "reason", "type": "STRING", "mode": "NULLABLE" }
+]

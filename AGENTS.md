@@ -15,7 +15,8 @@ Core flow: REST API receives a transfer -> ledger in PostgreSQL (with idempotenc
 - After every change, run the relevant tests/build and show the result before committing.
 - Never commit secrets, API keys, or .env files. Keep a proper .gitignore.
 - Use Windows PowerShell syntax for all terminal commands.
-- Never run gcloud or any command that creates paid cloud resources. You may run `git push origin main`, but only after the build/tests pass and the commit is made. Never force-push.
+- You may run gcloud and bq commands only for project upi-fraud-switch, always passing --project explicitly, one command at a time, and only for resources listed in the current task. Never create Cloud SQL, compute VMs, GKE or any resource not named in the task. Never delete resources unless the task says so.
+- You may run `git push origin main`, but only after the build/tests pass and the commit is made. Never force-push.
 
 # Commit rules
 - Commit after each completed task, using Conventional Commits (e.g. feat:, fix:, chore:, docs:, test:).

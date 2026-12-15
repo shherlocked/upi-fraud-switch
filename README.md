@@ -423,6 +423,90 @@ on startup as usual.
 The `dev` seeder never runs in the `cloudrun` profile; demo data for the cloud is opt-in only via
 `SEED_DEMO_DATA=true`.
 
+## Cloud Run deployment
+
+`infra/deploy-cloudrun.ps1` builds the image with Cloud Build, pushes it to Artifact Registry and
+deploys the **private** Cloud Run service `switch-api` in `asia-south1`.
+
+### 1. Deploy
+
+From the repository root:
+
+```powershell
+.\infra\deploy-cloudrun.ps1
+```
+
+The image tag defaults to the current git short SHA (`.\infra\deploy-cloudrun.ps1 -Tag v1` to
+override). The script prints each step, stops at the first failure and prints the service URL.
+The service is deployed with `--no-allow-unauthenticated`, the `switch-api-sa` service account,
+the Cloud SQL instance attached, `DB_PASSWORD` injected from the `switch-db-password` secret, and
+the `cloudrun` profile with `SEED_DEMO_DATA=true`.
+
+Cloud Build uses the default compute service account. If the build fails with
+`storage.objects.get` or `artifactregistry.repositories.uploadArtifacts` denied, grant that service
+account the minimum role at the narrowest scope:
+
+```powershell
+gcloud storage buckets add-iam-policy-binding gs://upi-fraud-switch_cloudbuild `
+  --project upi-fraud-switch `
+  --member="serviceAccount:180347749111-compute@developer.gserviceaccount.com" `
+  --role="roles/storage.objectViewer"
+gcloud artifacts repositories add-iam-policy-binding switch-repo `
+  --location asia-south1 --project upi-fraud-switch `
+  --member="serviceAccount:180347749111-compute@developer.gserviceaccount.com" `
+  --role="roles/artifactregistry.writer"
+```
+
+### 2. Call the private service
+
+The service rejects every request without a Google identity token (`403` without one, `401` for a
+bad one). Call it with an identity token; never print the token:
+
+```powershell
+$base = (gcloud run services describe switch-api --region asia-south1 --project upi-fraud-switch --format="value(status.url)").Trim()
+$token = (gcloud auth print-identity-token --project upi-fraud-switch).Trim()
+$headers = @{ Authorization = "Bearer $token" }
+
+Invoke-RestMethod -Uri "$base/actuator/health" -Headers $headers
+Invoke-RestMethod -Uri "$base/api/accounts" -Headers $headers
+
+$headers['Idempotency-Key'] = [guid]::NewGuid().ToString()
+$body = @{ fromAccountNumber = 'ACC1003'; toAccountNumber = 'ACC1001'; amount = 5000.00 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/api/transfers" -Headers $headers -ContentType 'application/json' -Body $body
+
+$headers['Idempotency-Key'] = [guid]::NewGuid().ToString()
+$body = @{ fromAccountNumber = 'ACC1001'; toAccountNumber = 'ACC1003'; amount = 60000.00 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/api/transfers" -Headers $headers -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Uri "$base/api/fraud-flags" -Headers $headers
+```
+
+The seed sets `ACC1001` to `50000.00`, so a `60000.00` payment from it fails with
+`INSUFFICIENT_FUNDS` until it is topped up first (the `5000.00` transfer above does that). Events
+are published to Pub/Sub as usual; check BigQuery after ~30-60 seconds with the query from the
+GCP setup section.
+
+### 3. Dashboard against Cloud Run
+
+The service is private, so the dashboard goes through `gcloud`'s proxy, which adds your identity
+token. In one terminal, start the proxy:
+
+```powershell
+gcloud run services proxy switch-api --region asia-south1 --project upi-fraud-switch --port 8081
+```
+
+In another terminal, start the dashboard against the proxy:
+
+```powershell
+$env:API_BASE_URL = 'http://localhost:8081'
+cd dashboard
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+### 4. Delete the Cloud Run resources
+
+`infra/teardown-gcp.ps1` also deletes the `switch-api` service and its pushed images (after the
+usual typed confirmation) before removing the repository, secret and service account.
+
 ## Dashboard
 
 A Streamlit dashboard in `dashboard/` reads from the running API (transactions, fraud flags,

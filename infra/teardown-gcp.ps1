@@ -4,8 +4,9 @@
 
 .DESCRIPTION
   Prompts for the project ID before deleting anything. Only the resources created by
-  setup-gcp.ps1 and setup-cloudrun-prereqs.ps1 are removed: the subscription, topic, table,
-  dataset, the dataset IAM bindings granted to the Pub/Sub service agent, the Cloud Run
+  setup-gcp.ps1, setup-cloudrun-prereqs.ps1 and deploy-cloudrun.ps1 are removed: the
+  subscription, topic, table, dataset, the dataset IAM bindings granted to the Pub/Sub service
+  agent, the Cloud Run service switch-api and its pushed images, and the Cloud Run
   prerequisites (database user, database, secret, service account, Artifact Registry repo).
   The Cloud SQL instance switch-db is created manually and is NEVER deleted here.
 #>
@@ -24,8 +25,9 @@ $DbUser = 'switch_app'
 $SecretId = 'switch-db-password'
 $ServiceAccountEmail = "switch-api-sa@$ProjectId.iam.gserviceaccount.com"
 $Repository = 'switch-repo'
+$RunService = 'switch-api'
 
-$answer = Read-Host "This deletes the Pub/Sub subscription/topic, the $Dataset dataset, the Cloud SQL database/user and Cloud Run prerequisites (secret, service account, Artifact Registry repo) in $ProjectId. It never deletes the $Instance Cloud SQL instance. Type the project ID to continue"
+$answer = Read-Host "This deletes the Pub/Sub subscription/topic, the $Dataset dataset, the Cloud Run service $RunService and its images, the Cloud SQL database/user and Cloud Run prerequisites (secret, service account, Artifact Registry repo) in $ProjectId. It never deletes the $Instance Cloud SQL instance. Type the project ID to continue"
 if ($answer -ne $ProjectId) {
 	Write-Host "Confirmation did not match. Nothing was deleted."
 	exit 1
@@ -82,6 +84,33 @@ if ($datasetExists) {
 }
 else {
 	Write-Host "==> Dataset $Dataset not found, skipping"
+}
+
+# --- Cloud Run service and its images (deploy-cloudrun.ps1) ---
+# Deleted first: the service references the image repo, secret and service account below.
+
+if ((& $Gcloud run services describe $RunService --region $Region --project $ProjectId 2>$null)) {
+	Invoke-Step "Deleting Cloud Run service $RunService" {
+		& $Gcloud run services delete $RunService --region $Region --project $ProjectId --quiet
+	}
+}
+else {
+	Write-Host "==> Cloud Run service $RunService not found, skipping"
+}
+
+$imageDigests = @(& $Gcloud artifacts docker images list "$Region-docker.pkg.dev/$ProjectId/$Repository/$RunService" --project $ProjectId --include-tags --format="value(version)" 2>$null | Where-Object { $_ })
+if ($imageDigests.Count -gt 0) {
+	Invoke-Step "Deleting $($imageDigests.Count) pushed image(s) of $RunService from $Repository" {
+		foreach ($digest in $imageDigests) {
+			& $Gcloud artifacts docker images delete $digest --project $ProjectId --delete-tags --quiet
+			if ($LASTEXITCODE -ne 0) {
+				throw "Failed to delete image $digest"
+			}
+		}
+	}
+}
+else {
+	Write-Host "==> No pushed images of $RunService found, skipping"
 }
 
 # --- Cloud Run prerequisites (setup-cloudrun-prereqs.ps1) ---

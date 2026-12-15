@@ -119,8 +119,9 @@ else {
 	}
 }
 
-# d. Database user + secret. The password only ever lives in memory: it is piped to Secret Manager
-#    through stdin and never echoed, logged or written to disk.
+# d. Database user + secret. The password is generated in memory and written to Secret Manager
+#    through a temp file that is deleted immediately (gcloud.cmd on Windows hangs on stdin pipes).
+#    It is never echoed or logged.
 $userExists = Test-GcloudResource @('sql', 'users', 'list', '--instance', $Instance, '--project', $ProjectId, '--format', '"value(name)"', '--filter', '"name=$DbUser"')
 $secretExists = Test-GcloudResource @('secrets', 'describe', $SecretId, '--project', $ProjectId)
 
@@ -144,15 +145,22 @@ else {
 			}
 		}
 
-		if ($secretExists) {
-			Invoke-Step "Adding new version to secret $SecretId" {
-				$password | & $Gcloud secrets versions add $SecretId --project $ProjectId --data-file=-
+		$passwordFile = Join-Path ([System.IO.Path]::GetTempPath()) ("switch-db-password-$(New-Guid).tmp")
+		[System.IO.File]::WriteAllText($passwordFile, $password, (New-Object System.Text.UTF8Encoding($false)))
+		try {
+			if ($secretExists) {
+				Invoke-Step "Adding new version to secret $SecretId" {
+					& $Gcloud secrets versions add $SecretId --project $ProjectId --data-file=$passwordFile
+				}
+			}
+			else {
+				Invoke-Step "Creating secret $SecretId with the generated password" {
+					& $Gcloud secrets create $SecretId --project $ProjectId --replication-policy=automatic --data-file=$passwordFile
+				}
 			}
 		}
-		else {
-			Invoke-Step "Creating secret $SecretId with the generated password" {
-				$password | & $Gcloud secrets create $SecretId --project $ProjectId --replication-policy=automatic --data-file=-
-			}
+		finally {
+			Remove-Item -LiteralPath $passwordFile -Force -ErrorAction SilentlyContinue
 		}
 	}
 	finally {

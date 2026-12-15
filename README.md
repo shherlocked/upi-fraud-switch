@@ -347,13 +347,81 @@ example a schema mismatch).
 
 ### 4. Tear down after the demo
 
-> **Warning:** `infra/teardown-gcp.ps1` deletes the subscription, topic, table and dataset. It
-> prompts you to type the project ID before deleting anything. Run it when you are done with the
+> **Warning:** `infra/teardown-gcp.ps1` deletes the subscription, topic, table and dataset (and the
+> Cloud Run prerequisites listed above, but never the Cloud SQL instance). It prompts you to type
+> the project ID before deleting anything. Run it when you are done with the
 > demo to avoid leaving resources (and BigQuery storage cost) behind:
 >
 > ```powershell
 > .\infra\teardown-gcp.ps1
 > ```
+
+## Cloud deployment prerequisites
+
+The backend runs on Cloud Run against Cloud SQL (PostgreSQL) and publishes to the Pub/Sub topic
+created above. This section prepares the database, secret, service account and image repository.
+It does **not** deploy anything yet. Everything is scoped to project `upi-fraud-switch`, region
+`asia-south1`.
+
+### 1. Create the Cloud SQL instance manually
+
+The Cloud SQL instance is created by hand once (outside the scripts) and is never created, resized,
+stopped or deleted by them. In the console (or with `gcloud sql instances create`, PostgreSQL 16,
+region `asia-south1`), create an instance named `switch-db`. Its connection name must be:
+
+```
+upi-fraud-switch:asia-south1:switch-db
+```
+
+### 2. Run the setup script
+
+From the repository root:
+
+```powershell
+.\infra\setup-cloudrun-prereqs.ps1
+```
+
+The script is idempotent (every resource is checked before it is created, so re-running is safe) and
+fails fast. It creates:
+
+| Resource | Detail |
+| --- | --- |
+| APIs | enables `run`, `sqladmin`, `secretmanager`, `artifactregistry` and `cloudbuild` |
+| Database | `switchdb` on the existing instance `switch-db` |
+| Database user | `switch_app` with a randomly generated 32-character password |
+| Secret | `switch-db-password` (Secret Manager) holding that password; the value is generated in memory and piped straight to Secret Manager, never printed, logged or written to disk |
+| Service account | `switch-api-sa` with only `roles/cloudsql.client`, `roles/pubsub.publisher` (project) and `roles/secretmanager.secretAccessor` (on `switch-db-password` only) |
+| Artifact Registry | Docker repository `switch-repo` in `asia-south1` |
+
+If `switch_app` already exists the password is left alone. Pass `-RotatePassword` to reset it and add
+a new secret version:
+
+```powershell
+.\infra\setup-cloudrun-prereqs.ps1 -RotatePassword
+```
+
+`infra/teardown-gcp.ps1` also deletes everything this script creates (repository, service account,
+secret, database user, database) after the usual confirmation; it never touches the Cloud SQL
+instance.
+
+### 3. The `cloudrun` profile
+
+`backend/src/main/resources/application-cloudrun.yml` connects over the Cloud SQL socket factory
+(`com.google.cloud.sql:postgres-socket-factory`) and groups in the `gcp` profile, so events are
+published to Pub/Sub exactly as with `gcp` (no duplicated publisher code). Flyway runs its migrations
+on startup as usual.
+
+| Environment variable | Purpose |
+| --- | --- |
+| `SPRING_PROFILES_ACTIVE` | `cloudrun` |
+| `CLOUD_SQL_CONNECTION_NAME` | `upi-fraud-switch:asia-south1:switch-db` (printed by the script) |
+| `DB_USER` | `switch_app` |
+| `DB_PASSWORD` | the `switch-db-password` secret value (injected from Secret Manager; never bake it into an image) |
+| `PUBSUB_PROJECT_ID` | `upi-fraud-switch` (the `gcp` publisher needs it) |
+| `SEED_DEMO_DATA` | optional, default `false`. Set to `true` to insert the 5 demo accounts when the `accounts` table is empty |
+
+The `dev` seeder never runs in the `cloudrun` profile; demo data for the cloud is opt-in only via
+`SEED_DEMO_DATA=true`.
 
 ## Dashboard
 

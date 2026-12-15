@@ -1,0 +1,8 @@
+# Cloud Run profile: connect to Cloud SQL over the socket factory instead of host/port.
+# The profile group "cloudrun" (application.yml) also activates "gcp", so the existing
+# Pub/Sub publisher is reused rather than duplicated here.
+spring:
+  datasource:
+    url: jdbc:postgresql:///switchdb?cloudSqlInstance=${CLOUD_SQL_CONNECTION_NAME}&socketFactory=com.google.cloud.sql.postgres.SocketFactory
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}

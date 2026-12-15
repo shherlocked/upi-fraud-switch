@@ -4,19 +4,28 @@
 
 .DESCRIPTION
   Prompts for the project ID before deleting anything. Only the resources created by
-  setup-gcp.ps1 are removed: the subscription, topic, table, dataset, and the dataset IAM
-  bindings granted to the Pub/Sub service agent.
+  setup-gcp.ps1 and setup-cloudrun-prereqs.ps1 are removed: the subscription, topic, table,
+  dataset, the dataset IAM bindings granted to the Pub/Sub service agent, the Cloud Run
+  prerequisites (database user, database, secret, service account, Artifact Registry repo).
+  The Cloud SQL instance switch-db is created manually and is NEVER deleted here.
 #>
 
 $ErrorActionPreference = 'Stop'
 
 $ProjectId = 'upi-fraud-switch'
+$Region = 'asia-south1'
 $Dataset = 'fraud_switch'
 $Table = 'transaction_events'
 $Topic = 'transaction-events'
 $Subscription = 'transaction-events-to-bq'
+$Instance = 'switch-db'
+$Database = 'switchdb'
+$DbUser = 'switch_app'
+$SecretId = 'switch-db-password'
+$ServiceAccountEmail = "switch-api-sa@$ProjectId.iam.gserviceaccount.com"
+$Repository = 'switch-repo'
 
-$answer = Read-Host "This deletes the Pub/Sub subscription/topic and the $Dataset dataset in $ProjectId. Type the project ID to continue"
+$answer = Read-Host "This deletes the Pub/Sub subscription/topic, the $Dataset dataset, the Cloud SQL database/user and Cloud Run prerequisites (secret, service account, Artifact Registry repo) in $ProjectId. It never deletes the $Instance Cloud SQL instance. Type the project ID to continue"
 if ($answer -ne $ProjectId) {
 	Write-Host "Confirmation did not match. Nothing was deleted."
 	exit 1
@@ -73,6 +82,54 @@ if ($datasetExists) {
 }
 else {
 	Write-Host "==> Dataset $Dataset not found, skipping"
+}
+
+# --- Cloud Run prerequisites (setup-cloudrun-prereqs.ps1) ---
+# The Cloud SQL instance itself is never touched.
+
+if ((& $Gcloud artifacts repositories describe $Repository --location $Region --project $ProjectId 2>$null)) {
+	Invoke-Step "Deleting Artifact Registry repository $Repository" {
+		& $Gcloud artifacts repositories delete $Repository --location $Region --project $ProjectId --quiet
+	}
+}
+else {
+	Write-Host "==> Repository $Repository not found, skipping"
+}
+
+if ((& $Gcloud iam service-accounts describe $ServiceAccountEmail --project $ProjectId 2>$null)) {
+	Invoke-Step "Deleting service account $ServiceAccountEmail" {
+		& $Gcloud iam service-accounts delete $ServiceAccountEmail --project $ProjectId --quiet
+	}
+}
+else {
+	Write-Host "==> Service account $ServiceAccountEmail not found, skipping"
+}
+
+if ((& $Gcloud secrets describe $SecretId --project $ProjectId 2>$null)) {
+	Invoke-Step "Deleting secret $SecretId" {
+		& $Gcloud secrets delete $SecretId --project $ProjectId --quiet
+	}
+}
+else {
+	Write-Host "==> Secret $SecretId not found, skipping"
+}
+
+if ((& $Gcloud sql users list --instance $Instance --project $ProjectId --format="value(name)" --filter="name=$DbUser" 2>$null)) {
+	Invoke-Step "Deleting database user $DbUser on $Instance" {
+		& $Gcloud sql users delete $DbUser --instance $Instance --project $ProjectId --quiet
+	}
+}
+else {
+	Write-Host "==> Database user $DbUser not found, skipping"
+}
+
+if ((& $Gcloud sql databases describe $Database --instance $Instance --project $ProjectId 2>$null)) {
+	Invoke-Step "Deleting database $Database on $Instance" {
+		& $Gcloud sql databases delete $Database --instance $Instance --project $ProjectId --quiet
+	}
+}
+else {
+	Write-Host "==> Database $Database not found, skipping"
 }
 
 Write-Host ""

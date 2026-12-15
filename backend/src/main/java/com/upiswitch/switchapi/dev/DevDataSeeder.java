@@ -12,8 +12,13 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Seeds sample accounts for local development only. It is excluded from the {@code cloudrun}
+ * profile (even though that profile groups in {@code gcp}) so cloud databases stay clean; the
+ * cloud demo uses {@link DemoDataSeeder} instead.
+ */
 @Component
-@Profile("dev")
+@Profile("dev & !cloudrun")
 public class DevDataSeeder implements CommandLineRunner {
 
 	private static final Logger log = LoggerFactory.getLogger(DevDataSeeder.class);

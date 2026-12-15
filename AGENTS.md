@@ -15,7 +15,8 @@ Core flow: REST API receives a transfer -> ledger in PostgreSQL (with idempotenc
 - After every change, run the relevant tests/build and show the result before committing.
 - Never commit secrets, API keys, or .env files. Keep a proper .gitignore.
 - Use Windows PowerShell syntax for all terminal commands.
-- You may run gcloud and bq commands only for project upi-fraud-switch, always passing --project explicitly, one command at a time, and only for resources listed in the current task. Never create Cloud SQL, compute VMs, GKE or any resource not named in the task. Never delete resources unless the task says so.
+- You may run gcloud and bq commands only for project upi-fraud-switch (region asia-south1), always passing --project explicitly, one command at a time, and only for resources listed in the current task. Never create Cloud SQL, compute VMs, GKE or any resource not named in the task. Never delete resources unless the task says so.
+- Cloud deployment prerequisites (Cloud Run task only): for project upi-fraud-switch you may additionally manage the APIs run/sqladmin/secretmanager/artifactregistry/cloudbuild, the database `switchdb` and user `switch_app` on the existing (manually created) instance `switch-db`, the Secret Manager secret `switch-db-password`, the service account `switch-api-sa` with only roles/cloudsql.client, roles/pubsub.publisher and roles/secretmanager.secretAccessor, and the Artifact Registry Docker repo `switch-repo` in asia-south1. The Cloud SQL instance itself must never be created, resized, stopped or deleted. Never print, file or commit passwords; generate them in a PowerShell variable and pipe them straight to Secret Manager.
 - You may run `git push origin main`, but only after the build/tests pass and the commit is made. Never force-push.
 
 # Commit rules

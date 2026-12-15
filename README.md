@@ -487,20 +487,22 @@ GCP setup section.
 
 ### 3. Dashboard against Cloud Run
 
-The service is private, so the dashboard goes through `gcloud`'s proxy, which adds your identity
-token. In one terminal, start the proxy:
+The service is private, so the dashboard sends your Google identity token itself through the
+`API_BEARER_TOKEN` environment variable. From the `dashboard` directory:
 
 ```powershell
-gcloud run services proxy switch-api --region asia-south1 --project upi-fraud-switch --port 8081
-```
-
-In another terminal, start the dashboard against the proxy:
-
-```powershell
-$env:API_BASE_URL = 'http://localhost:8081'
-cd dashboard
+$env:API_BASE_URL = "https://switch-api-jhugctca6q-el.a.run.app"
+$env:API_BEARER_TOKEN = (gcloud auth print-identity-token)
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
+
+The token is read on every request, so a refreshed token is picked up without restarting, and it is
+never logged or shown. It expires after about an hour: when the dashboard reports `401/403`, run the
+`$env:API_BEARER_TOKEN = (gcloud auth print-identity-token)` line again and refresh the page.
+
+`gcloud run services proxy switch-api --region asia-south1 --project upi-fraud-switch --port 8081`
+(plus `$env:API_BASE_URL = 'http://localhost:8081'`) is an alternative that injects the token for
+you, but it may be blocked on Windows machines with application-control policies.
 
 ### 4. Delete the Cloud Run resources
 

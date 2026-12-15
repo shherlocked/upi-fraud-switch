@@ -99,10 +99,8 @@ try:
     accounts = load_accounts()
     transactions = load_transactions()
     flags = load_fraud_flags()
-except ApiError:
-    st.error(
-        f"Cannot reach the API at {api_client.base_url()}. Is the backend running?"
-    )
+except ApiError as exc:
+    st.error(f"Cannot reach the API at {api_client.base_url()}. {exc}")
     st.stop()
 
 with st.sidebar:

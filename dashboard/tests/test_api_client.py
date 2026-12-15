@@ -143,3 +143,95 @@ def test_two_submit_calls_generate_different_keys(monkeypatch):
     keys = [call.kwargs["headers"]["Idempotency-Key"] for call in post.call_args_list]
     assert len(keys) == 2
     assert keys[0] != keys[1]
+
+
+SECRET_TOKEN = "ya29.secret-token-value"
+
+
+def test_get_sends_bearer_token_when_env_set(monkeypatch):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BEARER_TOKEN", SECRET_TOKEN)
+    with patch("api_client.requests.get", return_value=mock_response(json_body=[])) as get:
+        api_client.get_accounts()
+    _, kwargs = get.call_args
+    assert kwargs["headers"] == {"Authorization": f"Bearer {SECRET_TOKEN}"}
+
+
+def test_post_sends_bearer_token_when_env_set(monkeypatch):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BEARER_TOKEN", SECRET_TOKEN)
+    with patch("api_client.requests.post", return_value=mock_response(201, {})) as post:
+        api_client.submit_transfer("ACC1001", "ACC1002", 10)
+    _, kwargs = post.call_args
+    assert kwargs["headers"]["Authorization"] == f"Bearer {SECRET_TOKEN}"
+    assert kwargs["headers"]["Idempotency-Key"]
+
+
+def test_no_authorization_header_when_env_not_set(monkeypatch):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.delenv("API_BEARER_TOKEN", raising=False)
+    with patch("api_client.requests.get", return_value=mock_response(json_body=[])) as get:
+        api_client.get_accounts()
+    with patch(
+        "api_client.requests.post", return_value=mock_response(201, {})
+    ) as post:
+        api_client.submit_transfer("ACC1001", "ACC1002", 10)
+    _, get_kwargs = get.call_args
+    _, post_kwargs = post.call_args
+    assert "headers" not in get_kwargs
+    assert "Authorization" not in post_kwargs["headers"]
+
+
+def test_blank_token_is_ignored(monkeypatch):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BEARER_TOKEN", "")
+    with patch("api_client.requests.get", return_value=mock_response(json_body=[])) as get:
+        api_client.get_accounts()
+    _, kwargs = get.call_args
+    assert "headers" not in kwargs
+
+
+def test_token_is_read_at_call_time(monkeypatch):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BEARER_TOKEN", "first-token")
+    with patch("api_client.requests.get", return_value=mock_response(json_body=[])) as get:
+        api_client.get_accounts()
+        monkeypatch.setenv("API_BEARER_TOKEN", "second-token")
+        api_client.get_accounts()
+    first_headers = get.call_args_list[0].kwargs["headers"]
+    second_headers = get.call_args_list[1].kwargs["headers"]
+    assert first_headers == {"Authorization": "Bearer first-token"}
+    assert second_headers == {"Authorization": "Bearer second-token"}
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_rejected_token_produces_helpful_message(monkeypatch, status_code):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BEARER_TOKEN", SECRET_TOKEN)
+    with patch("api_client.requests.get", return_value=mock_response(status_code, {})):
+        with pytest.raises(ApiError) as exc_info:
+            api_client.get_accounts()
+    message = str(exc_info.value)
+    assert "401/403" in message
+    assert "API_BEARER_TOKEN" in message
+    assert "gcloud auth print-identity-token" in message
+
+
+def test_token_never_leaks_in_get_error(monkeypatch):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BEARER_TOKEN", SECRET_TOKEN)
+    with patch("api_client.requests.get", return_value=mock_response(403, {})):
+        with pytest.raises(ApiError) as exc_info:
+            api_client.get_accounts()
+    assert SECRET_TOKEN not in str(exc_info.value)
+
+
+def test_token_never_leaks_in_post_error(monkeypatch):
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BEARER_TOKEN", SECRET_TOKEN)
+    with patch("api_client.requests.post", return_value=mock_response(403, {})):
+        with pytest.raises(ApiError) as exc_info:
+            api_client.submit_transfer("ACC1001", "ACC1002", 10)
+    message = str(exc_info.value)
+    assert SECRET_TOKEN not in message
+    assert "401/403" in message
